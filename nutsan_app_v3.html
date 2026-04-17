@@ -831,9 +831,98 @@
     import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js";
     import { getFirestore, setDoc, doc, getDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js";
 
+    /*
+    ============================================================
+    🔒 SÉCURITÉ — RÈGLES FIRESTORE (firestore.rules)
+    ============================================================
+    Ces règles doivent être déployées via Firebase Console ou CLI.
+    Ne jamais mettre de logique de sécurité uniquement côté client.
+
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+
+        // ===== UTILISATEURS =====
+        match /profiles/{userId} {
+          allow create: if request.auth != null;
+          allow read, update: if request.auth != null
+            && request.auth.uid == userId;
+          // Admin peut tout voir
+          allow read: if isAdmin();
+          // Empêcher modification du rôle
+          allow update: if request.auth.uid == userId
+            && !( "role" in request.resource.data );
+        }
+
+        // ===== POIDS =====
+        match /weightHistory/{docId} {
+          allow create: if isOwner(request.resource.data.userId);
+          allow read: if isOwner(resource.data.userId) || isNutritionist();
+          allow delete: if false;
+        }
+
+        // ===== JOURNAL ALIMENTAIRE =====
+        match /meals/{docId} {
+          allow create: if isOwner(request.resource.data.userId);
+          allow read: if isOwner(resource.data.userId) || isNutritionist();
+        }
+
+        // ===== EXAMENS MÉDICAUX =====
+        match /examResults/{docId} {
+          allow create: if isNutritionist();
+          allow read: if isOwner(resource.data.userId) || isNutritionist();
+          allow update: if isNutritionist();
+        }
+
+        // ===== PAIEMENTS =====
+        match /payments/{docId} {
+          allow create: if request.auth != null;
+          allow read: if isAdmin();
+          allow update: if isAdmin();
+        }
+
+        // ===== FONCTIONS =====
+        function isOwner(userId) {
+          return request.auth != null && request.auth.uid == userId;
+        }
+
+        function isAdmin() {
+          return request.auth != null &&
+            get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == "admin";
+        }
+
+        function isNutritionist() {
+          return request.auth != null &&
+            get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == "nutritionist";
+        }
+      }
+    }
+    ============================================================
+    ⚠️  CLÉ API — INSTRUCTIONS DE SÉCURISATION
+    ============================================================
+    La clé API Firebase ci-dessous est PUBLIQUE par conception pour
+    les apps web Firebase. Elle est sécurisée côté serveur via :
+      1. Les règles Firestore ci-dessus (seuls les utilisateurs
+         authentifiés et autorisés accèdent aux données).
+      2. Les restrictions de domaine dans Google Cloud Console :
+         → APIs & Services > Credentials > Modifier la clé API
+         → Ajouter vos domaines autorisés (ex: nutsan.bf, *.nutsan.bf)
+      3. Les règles Firebase Authentication (email/password uniquement).
+    ⚠️  NE JAMAIS mettre ici : clés de service backend, clés secrètes
+        d'autres APIs (Stripe, SMS, etc.) — celles-là doivent rester
+        sur un serveur, jamais dans un fichier HTML.
+    ============================================================
+    */
+
+    // ⚙️ Configuration Firebase — Remplacez par votre NOUVELLE clé après révocation
     const firebaseConfig = {
-        apiKey: "AIzaSyB8V64kPSNC0PaHKhCb3dFM71joYCqTpyk",
-        authDomain: "nutsan-e226.firebaseapp.com",
+  apiKey: "AIzaSyDFt9q5ny7LW8bllLzsFL0lr5T9U4LXD2A",
+  authDomain: "nutsan-e226-16cfe.firebaseapp.com",
+  projectId: "nutsan-e226-16cfe",
+  storageBucket: "nutsan-e226-16cfe.firebasestorage.app",
+  messagingSenderId: "1034994184929",
+  appId: "1:1034994184929:web:5bd47d57c17a374960bda0"
+};
         projectId: "nutsan-e226",
         storageBucket: "nutsan-e226.firebasestorage.app",
         messagingSenderId: "536722529920",
@@ -892,7 +981,7 @@
         document.getElementById('pay-' + method).classList.add('selected');
         selectedPayMethod = method;
         const instructionText = {
-            orange: `<strong>Orange Money :</strong><br>1. Composez <strong>*144#</strong> sur votre téléphone<br>2. Choisissez <em>Transfert</em> puis <em>Envoyer de l'argent</em><br>3. Entrez le numéro : <strong>+226 77 61 41 23</strong><br>4. Montant : <strong>2 500 FCFA</strong><br>5. Notez le code de transaction et entrez-le ci-dessous`,
+            orange: `<strong>Orange Money :</strong><br>1. Composez <strong>*144*2*1*77614123*2500#</strong> sur votre téléphone<br>2. Puis <em>Envoyer de l'argent</em><br>3. Notez le code de transaction et entrez-le ci-dessous`,
             wave: `<strong>Wave :</strong><br>1. Ouvrez l'application <strong>Wave</strong><br>2. Appuyez sur <em>Envoyer</em><br>3. Numéro destinataire : <strong>+226 77 61 41 23</strong><br>4. Montant : <strong>2 500 FCFA</strong><br>5. Notez la référence de transaction et entrez-la ci-dessous`,
             moov: `<strong>Moov Money :</strong><br>1. Composez <strong>*555#</strong> sur votre téléphone<br>2. Choisissez <em>Transfert d'argent</em><br>3. Entrez le numéro : <strong>+226 60 71 04 83</strong><br>4. Montant : <strong>2 500 FCFA</strong><br>5. Notez le code de transaction et entrez-le ci-dessous`
         };
@@ -955,23 +1044,16 @@
             if(snap.exists() && snap.data().role === "nutritionist") {
                 showNutriApp();
             } else {
-                // Fallback démo
-                if(email === "dr.rouamba@nutsan.bf" && pass === "nutsan2025") {
-                    showNutriApp();
-                } else {
-                    await signOut(auth);
-                    err.textContent = "Accès non autorisé.";
-                    err.classList.remove('hidden');
-                }
-            }
-        } catch(e) {
-            // Démo sans Firebase
-            if(email === "dr.rouamba@nutsan.bf" && pass === "nutsan2025") {
-                showNutriApp();
-            } else {
-                err.textContent = "Identifiants incorrects.";
+                await signOut(auth);
+                err.textContent = "Accès non autorisé. Compte sans rôle nutritionniste.";
                 err.classList.remove('hidden');
             }
+        } catch(e) {
+            // ⚠️ Fallback démo supprimé pour des raisons de sécurité.
+            // Les identifiants ne doivent jamais être codés en dur dans le HTML.
+            // Créez le compte nutritionniste via Firebase Console > Authentication.
+            err.textContent = "Identifiants incorrects ou service temporairement indisponible.";
+            err.classList.remove('hidden');
         }
     };
 
@@ -986,21 +1068,16 @@
             if(snap.exists() && snap.data().role === "admin") {
                 showAdminApp();
             } else {
-                if(email === "admin@nutsan.bf" && pass === "admin2025") {
-                    showAdminApp();
-                } else {
-                    await signOut(auth);
-                    err.textContent = "Accès non autorisé.";
-                    err.classList.remove('hidden');
-                }
-            }
-        } catch(e) {
-            if(email === "admin@nutsan.bf" && pass === "admin2025") {
-                showAdminApp();
-            } else {
-                err.textContent = "Identifiants incorrects.";
+                await signOut(auth);
+                err.textContent = "Accès non autorisé. Compte sans rôle administrateur.";
                 err.classList.remove('hidden');
             }
+        } catch(e) {
+            // ⚠️ Fallback démo supprimé pour des raisons de sécurité.
+            // Créez le compte admin via Firebase Console > Authentication
+            // et définissez role:"admin" dans Firestore > profiles > {uid}.
+            err.textContent = "Identifiants incorrects ou service temporairement indisponible.";
+            err.classList.remove('hidden');
         }
     };
 
